@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../theme/piano_theme.dart';
+import '../widgets/banner_ad_widget.dart';
 import 'piano_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -347,6 +348,9 @@ class HomeScreen extends StatelessWidget {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 16),
+                    // Test Banner Ad
+                    const BannerAdWidget(),
                   ],
                 ),
               ),
