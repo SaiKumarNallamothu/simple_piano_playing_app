@@ -57,6 +57,12 @@ flutter_launcher_icons:
   ios: true
   image_path: "assets/icon/piano_icon.png"
   min_sdk_android: 21
+  # Android 8 and newer cut the icon to the phone's own shape (circle, rounded
+  # square, ...), so this version of the artwork has no frame and fills the shape.
+  # Only its middle two thirds are normally visible.
+  adaptive_icon_foreground: "assets/icon/piano_icon_adaptive.png"
+  adaptive_icon_foreground_inset: 0
+  adaptive_icon_background: "#090A0F"
   web:
     generate: true
     image_path: "assets/icon/piano_icon.png"

@@ -2,4 +2,5 @@
 <resources>
     <!-- Same as PianoTheme.background, so launch blends into the splash screen -->
     <color name="background">#090A0F</color>
+    <color name="ic_launcher_background">#090A0F</color>
 </resources>
