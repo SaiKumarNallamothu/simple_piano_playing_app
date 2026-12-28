@@ -47,7 +47,7 @@ class PianoTheme {
         color: Colors.white,
       );
 
-  static TextStyle get brandTitle => GoogleFonts.playfairDisplay(
+  static TextStyle get brandTitle => titleSerif.copyWith(
         fontSize: 28,
         fontWeight: FontWeight.w800,
         letterSpacing: 1.2,

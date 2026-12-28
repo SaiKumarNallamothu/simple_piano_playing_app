@@ -6,8 +6,11 @@ import 'package:simple_piano_playing_app/screens/piano_screen.dart';
 import 'package:simple_piano_playing_app/widgets/piano_keyboard_row.dart';
 import 'package:simple_piano_playing_app/widgets/chords_keyboard_view.dart';
 
+import 'helpers.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(setUpApp);
 
   group('Piano App Unit & Widget Tests', () {
     test('88 Piano Notes model verification', () {
@@ -27,8 +30,8 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 3));
 
       // Verify Home Screen buttons
-      expect(find.text('Simple Piano Studio'), findsOneWidget);
-      expect(find.text('Compose / Play'), findsOneWidget);
+      expect(find.text('Simple Piano'), findsOneWidget);
+      expect(find.text('Play'), findsOneWidget);
       expect(find.text('How to Use'), findsOneWidget);
 
       // Tap How to Use button and verify modal
@@ -43,8 +46,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('How to Use Keyboard'), findsNothing);
 
-      // Tap Compose / Play and enter Piano Screen
-      await tester.tap(find.text('Compose / Play'));
+      // Tap Play and enter Piano Screen
+      await tester.tap(find.text('Play'));
       await tester.pumpAndSettle();
       expect(find.text('88-Key Piano'), findsOneWidget);
     });
@@ -61,8 +64,8 @@ void main() {
       // Switch to Dual Player Mode
       await tester.tap(find.text('Dual Player'));
       await tester.pump();
-      expect(find.text('▲ Player 2'), findsOneWidget);
-      expect(find.text('Player 1 ▼'), findsOneWidget);
+      expect(find.text('Player 2'), findsOneWidget);
+      expect(find.text('Player 1'), findsOneWidget);
 
       // Switch to Chords Mode
       await tester.tap(find.text('Chords'));

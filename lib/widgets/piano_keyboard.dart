@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import '../models/note.dart';
+import 'keyboard_viewport.dart';
 import 'piano_keyboard_row.dart';
 
-class PianoKeyboard extends StatelessWidget {
+/// A small fixed keyboard: [octavesCount] octaves from [startOctave], plus the
+/// C above them, stretched to the available width.
+class PianoKeyboard extends StatefulWidget {
   final int octavesCount;
   final int startOctave;
   final bool showLabels;
@@ -15,24 +18,38 @@ class PianoKeyboard extends StatelessWidget {
   });
 
   @override
+  State<PianoKeyboard> createState() => _PianoKeyboardState();
+}
+
+class _PianoKeyboardState extends State<PianoKeyboard> {
+  late final _viewport = KeyboardViewport(startOctave: widget.startOctave)..anchorStart = true;
+
+  @override
+  void didUpdateWidget(PianoKeyboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.startOctave == widget.startOctave) return;
+    // Moving rebuilds the keys, which is not allowed during this build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _viewport.moveTo(NoteModel.firstWhiteKeyOfOctave(widget.startOctave).toDouble());
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _viewport.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final allNotes = NoteModel.getAll88Notes();
-    final startMidi = (startOctave + 1) * 12; // C_startOctave
-    final endMidi = startMidi + (octavesCount * 12);
-
-    final notes = allNotes.where((n) => n.midi >= startMidi && n.midi <= endMidi).toList();
-
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final whiteCount = notes.where((n) => n.isWhite).length;
-        final whiteWidth = constraints.maxWidth / whiteCount;
-
-        return PianoKeyboardRow(
-          notes: notes,
-          whiteKeyWidth: whiteWidth,
-          showLabels: showLabels,
-        );
-      },
+      builder: (context, constraints) => PianoKeyboardRow(
+        viewport: _viewport,
+        whiteKeyWidth: constraints.maxWidth / (widget.octavesCount * 7 + 1),
+        showLabels: widget.showLabels,
+      ),
     );
   }
 }

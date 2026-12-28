@@ -22,7 +22,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1800),
+      duration: const Duration(milliseconds: 900),
     );
 
     _fadeAnimation = CurvedAnimation(
@@ -49,21 +49,17 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   }
 
   Future<void> _startAppInit() async {
-    // Initialize audio engine during splash screen load
-    final startTime = DateTime.now();
-    await PianoAudioService.instance.init();
-    final elapsed = DateTime.now().difference(startTime);
-
-    // Ensure splash displays for at least 2.2 seconds for a pleasant feel-good feel
-    final remaining = const Duration(milliseconds: 2200) - elapsed;
-    if (remaining > Duration.zero) {
-      await Future.delayed(remaining);
-    }
+    // Load the sounds behind the splash. Give up waiting after a few seconds:
+    // the piano screen reports an audio problem and offers to try again.
+    await Future.wait([
+      PianoAudioService.instance.init().timeout(const Duration(seconds: 5), onTimeout: () {}),
+      Future<void>.delayed(const Duration(milliseconds: 1000)),
+    ]);
 
     if (mounted) {
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
-          transitionDuration: const Duration(milliseconds: 600),
+          transitionDuration: const Duration(milliseconds: 300),
           pageBuilder: (context, animation, secondaryAnimation) => const HomeScreen(),
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             return FadeTransition(
@@ -158,7 +154,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                           ],
                         ).createShader(bounds),
                         child: Text(
-                          'Grand Piano Studio',
+                          'Simple Piano',
                           style: PianoTheme.titleSerif.copyWith(
                             fontSize: 32,
                             fontWeight: FontWeight.w800,
@@ -171,7 +167,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
                       // Subtitle
                       Text(
-                        'Acoustic Concert Grand • 88 Master Keys',
+                        'Full 88-key piano',
                         style: PianoTheme.bodySans.copyWith(
                           fontSize: 13,
                           fontWeight: FontWeight.w400,
@@ -195,23 +191,6 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                     ],
                   ),
                 ),
-              ),
-            ),
-          ),
-
-          // Bottom Tagline
-          Positioned(
-            bottom: 24,
-            left: 0,
-            right: 0,
-            child: Text(
-              'CONCERT PERFORMANCE AUDIO ENGINE',
-              textAlign: TextAlign.center,
-              style: PianoTheme.labelSans.copyWith(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 3.0,
-                color: Colors.white24,
               ),
             ),
           ),

@@ -20,7 +20,13 @@ class PianoKey extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return note.isWhite ? _buildWhiteKey() : _buildBlackKey();
+    // Sized here rather than in the animated containers below, so that zooming
+    // resizes white and black keys together instead of animating them apart.
+    return SizedBox(
+      width: width,
+      height: height,
+      child: note.isWhite ? _buildWhiteKey() : _buildBlackKey(),
+    );
   }
 
   Widget _buildWhiteKey() {
@@ -31,8 +37,6 @@ class PianoKey extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOutCubic,
-        width: width,
-        height: height,
         decoration: BoxDecoration(
           borderRadius: const BorderRadius.only(
             bottomLeft: Radius.circular(PianoTheme.radiusKeyBottom),
@@ -121,9 +125,9 @@ class PianoKey extends StatelessWidget {
                     Text(
                       '${note.octave}',
                       style: PianoTheme.labelSans.copyWith(
-                        fontSize: 9,
+                        fontSize: 10,
                         fontWeight: FontWeight.w600,
-                        color: isPressed ? const Color(0xFF5A4D32) : const Color(0xFF8B92A2),
+                        color: isPressed ? const Color(0xFF5A4D32) : const Color(0xFF5B6270),
                       ),
                     ),
                   ],
@@ -143,8 +147,6 @@ class PianoKey extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOutCubic,
-        width: width,
-        height: height,
         decoration: BoxDecoration(
           borderRadius: const BorderRadius.only(
             bottomLeft: Radius.circular(5),

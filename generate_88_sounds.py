@@ -1,9 +1,12 @@
-import wave
+"""Synthesizes the 88 piano notes in assets/sounds. Needs ffmpeg for FLAC."""
 import math
-import struct
 import os
+import struct
+import subprocess
+import tempfile
+import wave
 
-def generate_piano_note(filename, frequency, duration=2.2, sample_rate=44100):
+def generate_piano_note(filename, frequency, duration=2.2, sample_rate=48000):
     num_samples = int(sample_rate * duration)
     wav_file = wave.open(filename, 'w')
     wav_file.setnchannels(1)
@@ -52,7 +55,13 @@ for midi in range(21, 109):
     name_str = note_names[name_idx].lower().replace('#', 's')
     note_id = f"{name_str}{octave}"
     
-    wav_path = os.path.join(output_dir, f"{note_id}.wav")
-    generate_piano_note(wav_path, freq)
+    with tempfile.TemporaryDirectory() as tmp:
+        wav_path = os.path.join(tmp, f"{note_id}.wav")
+        generate_piano_note(wav_path, freq)
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", wav_path, "-compression_level", "12",
+             os.path.join(output_dir, f"{note_id}.flac")],
+            check=True,
+        )
 
 print("88 piano notes synthesized successfully!")

@@ -1,257 +1,191 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import '../models/note.dart';
+
 import '../audio/piano_audio.dart';
+import '../models/note.dart';
 import '../theme/piano_theme.dart';
+import 'keyboard_viewport.dart';
 import 'piano_key.dart';
 
+/// The playable keys. Dragging across them plays each key in turn; scrolling is
+/// done with the [KeyboardNavigator] strip instead.
 class PianoKeyboardRow extends StatefulWidget {
-  final List<NoteModel> notes;
-  final double whiteKeyWidth;
-  final bool showLabels;
-  final ScrollController? scrollController;
-  final bool isFlipped; // Support Dual Players 180° orientation
-  final bool isScrollable; // Lock keyboard scrolling when an octave is selected
-
   const PianoKeyboardRow({
     super.key,
-    required this.notes,
-    this.whiteKeyWidth = 60.0,
+    required this.viewport,
+    this.whiteKeyWidth = 55.0,
     this.showLabels = true,
-    this.scrollController,
-    this.isFlipped = false,
-    this.isScrollable = true,
   });
+
+  final KeyboardViewport viewport;
+  final double whiteKeyWidth;
+  final bool showLabels;
 
   @override
   State<PianoKeyboardRow> createState() => _PianoKeyboardRowState();
 }
 
 class _PianoKeyboardRowState extends State<PianoKeyboardRow> {
-  late ScrollController _internalController;
-  ScrollController get _activeController => widget.scrollController ?? _internalController;
+  static const double _blackWidthRatio = 0.64;
+  static const double _blackHeightRatio = 0.58;
 
-  // Track pointer locations mapped to notes
-  final Map<int, String> _pointerNoteMap = {};
-  final Set<String> _activeNotes = {};
+  static final List<NoteModel> _whiteNotes = NoteModel.getWhiteNotesOnly();
 
-  late List<NoteModel> _whiteNotes;
+  /// Black keys by the white-key boundary they sit on: 1 is the boundary
+  /// between the first and second white key.
+  static final Map<int, NoteModel> _blackNotes = () {
+    final byMidi = {for (final n in NoteModel.getAll88Notes()) n.midi: n};
+    return {
+      for (int i = 1; i < _whiteNotes.length; i++)
+        if (byMidi[_whiteNotes[i].midi - 1]!.isBlack) i: byMidi[_whiteNotes[i].midi - 1]!,
+    };
+  }();
 
-  @override
-  void initState() {
-    super.initState();
-    _internalController = ScrollController();
-    _whiteNotes = widget.notes.where((n) => n.isWhite).toList();
-  }
+  /// Fingers currently on a key.
+  final Map<int, PlayingNote> _touches = {};
 
-  @override
-  void didUpdateWidget(PianoKeyboardRow oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.notes != widget.notes) {
-      _whiteNotes = widget.notes.where((n) => n.isWhite).toList();
-    }
-  }
+  /// One notifier per key, so a press only rebuilds the key it affects.
+  final Map<String, ValueNotifier<bool>> _pressed = {
+    for (final n in NoteModel.getAll88Notes()) n.id: ValueNotifier(false),
+  };
+
+  final Set<Timer> _semanticReleases = {};
 
   @override
   void dispose() {
-    _internalController.dispose();
+    for (final timer in _semanticReleases) {
+      timer.cancel();
+    }
+    // The keyboard can go away while keys are held, e.g. on a mode change.
+    _touches.values.forEach(PianoAudioService.instance.releaseNote);
+    for (final notifier in _pressed.values) {
+      notifier.dispose();
+    }
     super.dispose();
   }
 
-  void _handlePointerEvent(PointerEvent event, double totalHeight) {
-    final RenderBox? renderBox = context.findRenderObject() as RenderBox?;
-    if (renderBox == null) return;
+  void _handlePointer(PointerEvent event, Size size) {
+    // A held finger keeps reporting here after this keyboard is gone.
+    if (!mounted) return;
+    final lifted = event is PointerUpEvent || event is PointerCancelEvent;
+    // localPosition, unlike position, accounts for Player 2's rotated keyboard.
+    _setTouch(event.pointer, lifted ? null : _noteAt(event.localPosition, size));
+  }
 
-    final localPos = renderBox.globalToLocal(event.position);
-
-    if (event is PointerUpEvent || event is PointerCancelEvent) {
-      final prevNote = _pointerNoteMap.remove(event.pointer);
-      if (prevNote != null) {
-        PianoAudioService.instance.stopNote(prevNote);
-        _updateActiveNotes();
-      }
-      return;
+  String? _noteAt(Offset position, Size size) {
+    if (!size.contains(position)) return null;
+    final x = widget.viewport.first + position.dx / widget.whiteKeyWidth;
+    if (position.dy <= size.height * _blackHeightRatio) {
+      final boundary = x.round();
+      final black = _blackNotes[boundary];
+      if (black != null && (x - boundary).abs() <= _blackWidthRatio / 2) return black.id;
     }
+    final index = x.floor();
+    return index < _whiteNotes.length ? _whiteNotes[index].id : null;
+  }
 
-    // Account for horizontal scroll offset
-    final scrollOffset = _activeController.hasClients ? _activeController.offset : 0.0;
-    final double absoluteX = localPos.dx + scrollOffset;
-
-    final hitNoteId = _findHitNote(absoluteX, localPos.dy, totalHeight);
-
-    if (hitNoteId != null) {
-      final prevNote = _pointerNoteMap[event.pointer];
-      if (prevNote != hitNoteId) {
-        if (prevNote != null) {
-          PianoAudioService.instance.stopNote(prevNote);
-        }
-        _pointerNoteMap[event.pointer] = hitNoteId;
-        PianoAudioService.instance.playNote(hitNoteId);
-        _updateActiveNotes();
-      }
-    } else {
-      final prevNote = _pointerNoteMap.remove(event.pointer);
-      if (prevNote != null) {
-        PianoAudioService.instance.stopNote(prevNote);
-        _updateActiveNotes();
-      }
+  void _setTouch(int pointer, String? noteId) {
+    final previous = _touches[pointer];
+    if (previous?.noteId == noteId) return;
+    if (previous != null) {
+      _touches.remove(pointer);
+      PianoAudioService.instance.releaseNote(previous);
+      _refreshPressed(previous.noteId);
+    }
+    if (noteId != null) {
+      _touches[pointer] = PianoAudioService.instance.playNote(noteId);
+      _refreshPressed(noteId);
     }
   }
 
-  void _updateActiveNotes() {
-    setState(() {
-      _activeNotes.clear();
-      _activeNotes.addAll(_pointerNoteMap.values);
+  void _refreshPressed(String noteId) {
+    _pressed[noteId]!.value = _touches.values.any((t) => t.noteId == noteId);
+  }
+
+  /// Screen readers send a single activation instead of touch down and up.
+  void _playFromSemantics(String noteId) {
+    final note = PianoAudioService.instance.playNote(noteId);
+    late final Timer timer;
+    timer = Timer(const Duration(milliseconds: 600), () {
+      _semanticReleases.remove(timer);
+      PianoAudioService.instance.releaseNote(note);
     });
+    _semanticReleases.add(timer);
   }
 
-  String? _findHitNote(double absoluteX, double localY, double totalHeight) {
-    final double blackKeyWidth = widget.whiteKeyWidth * 0.64;
-    final double blackKeyHeight = totalHeight * 0.58;
-
-    // Check Black keys first (higher priority)
-    if (localY <= blackKeyHeight) {
-      for (int i = 0; i < _whiteNotes.length - 1; i++) {
-        final currentWhite = _whiteNotes[i];
-        final nextWhite = _whiteNotes[i + 1];
-
-        final blackNote = _findBlackNoteBetween(currentWhite, nextWhite);
-        if (blackNote != null) {
-          final double blackCenterX = (i + 1) * widget.whiteKeyWidth;
-          final double blackLeft = blackCenterX - (blackKeyWidth / 2);
-          final double blackRight = blackCenterX + (blackKeyWidth / 2);
-
-          if (absoluteX >= blackLeft && absoluteX <= blackRight) {
-            return blackNote.id;
-          }
-        }
-      }
-    }
-
-    // Check White keys
-    final int whiteIndex = (absoluteX / widget.whiteKeyWidth).floor();
-    if (whiteIndex >= 0 && whiteIndex < _whiteNotes.length) {
-      return _whiteNotes[whiteIndex].id;
-    }
-
-    return null;
-  }
-
-  NoteModel? _findBlackNoteBetween(NoteModel w1, NoteModel w2) {
-    for (final note in widget.notes) {
-      if (note.isBlack) {
-        if (note.midi == w1.midi + 1 && note.midi == w2.midi - 1) {
-          return note;
-        }
-      }
-    }
-    return null;
+  Widget _buildKey(NoteModel note, double width, double height) {
+    return Semantics(
+      container: true,
+      button: true,
+      label: note.spokenLabel,
+      onTap: () => _playFromSemantics(note.id),
+      excludeSemantics: true,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _pressed[note.id]!,
+        builder: (context, isPressed, _) => PianoKey(
+          note: note,
+          isPressed: isPressed,
+          showLabel: widget.showLabels,
+          width: width,
+          height: height,
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final totalWidth = _whiteNotes.length * widget.whiteKeyWidth;
-
-    Widget content = LayoutBuilder(
+    return LayoutBuilder(
       builder: (context, constraints) {
-        final double height = constraints.maxHeight;
-        final double blackKeyWidth = widget.whiteKeyWidth * 0.64;
-        final double blackKeyHeight = height * 0.58;
+        final size = constraints.biggest;
+        final keyWidth = widget.whiteKeyWidth;
+        final blackWidth = keyWidth * _blackWidthRatio;
+        widget.viewport.updateLayout(width: size.width, keyWidth: keyWidth);
+
+        final keys = RepaintBoundary(
+          child: Stack(
+            children: [
+              for (int i = 0; i < _whiteNotes.length; i++)
+                Positioned(
+                  left: i * keyWidth,
+                  child: _buildKey(_whiteNotes[i], keyWidth, size.height),
+                ),
+              for (final MapEntry(key: boundary, value: note) in _blackNotes.entries)
+                Positioned(
+                  left: boundary * keyWidth - blackWidth / 2,
+                  child: _buildKey(note, blackWidth, size.height * _blackHeightRatio),
+                ),
+            ],
+          ),
+        );
 
         return Listener(
-          onPointerDown: (e) => _handlePointerEvent(e, height),
-          onPointerMove: (e) => _handlePointerEvent(e, height),
-          onPointerUp: (e) => _handlePointerEvent(e, height),
-          onPointerCancel: (e) => _handlePointerEvent(e, height),
-          child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFF0C0D12),
-              borderRadius: BorderRadius.circular(PianoTheme.radiusMedium),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withAlpha(200),
-                  blurRadius: 16,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: SingleChildScrollView(
-              controller: _activeController,
-              scrollDirection: Axis.horizontal,
-              physics: widget.isScrollable ? const ClampingScrollPhysics() : const NeverScrollableScrollPhysics(),
-              child: SizedBox(
-                width: totalWidth,
-                height: height,
-                child: Stack(
-                  children: [
-                    // Layer 1: White Keys
-                    Row(
-                      children: _whiteNotes.map((note) {
-                        final isPressed = _activeNotes.contains(note.id);
-                        return PianoKey(
-                          note: note,
-                          isPressed: isPressed,
-                          showLabel: widget.showLabels,
-                          width: widget.whiteKeyWidth,
-                          height: height,
-                        );
-                      }).toList(),
-                    ),
-
-                    // Layer 2: Black Keys
-                    ..._buildBlackKeyWidgets(widget.whiteKeyWidth, blackKeyWidth, blackKeyHeight),
-                  ],
-                ),
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (e) => _handlePointer(e, size),
+          onPointerMove: (e) => _handlePointer(e, size),
+          onPointerUp: (e) => _handlePointer(e, size),
+          onPointerCancel: (e) => _handlePointer(e, size),
+          child: ColoredBox(
+            color: PianoTheme.pianoBodyDark,
+            child: ListenableBuilder(
+              listenable: widget.viewport,
+              builder: (context, child) => Stack(
+                children: [
+                  Positioned(
+                    left: -widget.viewport.first * keyWidth,
+                    top: 0,
+                    width: _whiteNotes.length * keyWidth,
+                    height: size.height,
+                    child: child!,
+                  ),
+                ],
               ),
+              child: keys,
             ),
           ),
         );
       },
     );
-
-    if (widget.isFlipped) {
-      return Transform.rotate(
-        angle: 3.14159, // 180 degrees flip for Dual Player 2
-        child: content,
-      );
-    }
-
-    return content;
-  }
-
-  List<Widget> _buildBlackKeyWidgets(
-    double whiteKeyWidth,
-    double blackKeyWidth,
-    double blackKeyHeight,
-  ) {
-    final List<Widget> blackWidgets = [];
-
-    for (int i = 0; i < _whiteNotes.length - 1; i++) {
-      final currentWhite = _whiteNotes[i];
-      final nextWhite = _whiteNotes[i + 1];
-      final blackNote = _findBlackNoteBetween(currentWhite, nextWhite);
-
-      if (blackNote != null) {
-        final double leftOffset = (i + 1) * whiteKeyWidth - (blackKeyWidth / 2);
-        final isPressed = _activeNotes.contains(blackNote.id);
-
-        blackWidgets.add(
-          Positioned(
-            left: leftOffset,
-            top: 0,
-            child: IgnorePointer(
-              child: PianoKey(
-                note: blackNote,
-                isPressed: isPressed,
-                showLabel: widget.showLabels,
-                width: blackKeyWidth,
-                height: blackKeyHeight,
-              ),
-            ),
-          ),
-        );
-      }
-    }
-
-    return blackWidgets;
   }
 }

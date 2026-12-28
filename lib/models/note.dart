@@ -18,6 +18,9 @@ class NoteModel {
   });
 
   String get fullLabel => '$name$octave';
+
+  /// Name for screen readers, e.g. "C sharp 4".
+  String get spokenLabel => '${name.replaceAll('#', ' sharp')} $octave';
   bool get isBlack => type == KeyType.black;
   bool get isWhite => type == KeyType.white;
 
@@ -46,7 +49,7 @@ class NoteModel {
           octave: octave,
           midi: midi,
           type: isBlack ? KeyType.black : KeyType.white,
-          soundAsset: 'sounds/$id.wav',
+          soundAsset: 'sounds/$id.flac',
         ),
       );
     }
@@ -54,7 +57,12 @@ class NoteModel {
     return _all88Notes;
   }
 
-  static List<NoteModel> getWhiteNotesOnly() {
-    return getAll88Notes().where((n) => n.isWhite).toList();
-  }
+  static final List<NoteModel> _whiteNotes =
+      List.unmodifiable(getAll88Notes().where((n) => n.isWhite));
+
+  static List<NoteModel> getWhiteNotesOnly() => _whiteNotes;
+
+  /// Position of the first white key of [octave] among all white keys.
+  static int firstWhiteKeyOfOctave(int octave) =>
+      _whiteNotes.indexWhere((n) => n.octave == octave);
 }
